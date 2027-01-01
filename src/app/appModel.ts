@@ -36,8 +36,29 @@ export interface AppSnapshot {
   server?: PlexServer
   api?: PlexServerAPI
   sections: PlexLibrarySection[]
+  libraryScans: ReadonlyMap<string, LibraryScan>
   /** Bumped after playback and watch-state changes so screens reload. */
   refreshKey: number
+}
+
+type LibraryScan =
+  | { kind: 'sending' }
+  | { kind: 'accepted'; cooldown: boolean }
+  | { kind: 'failed'; message: string }
+
+const SCAN_COOLDOWN_MS = 10_000
+
+export function libraryScanKey(server: PlexServer, sectionKey: string): string {
+  return JSON.stringify([server.clientIdentifier, sectionKey])
+}
+
+function scanErrorText(error: unknown): string {
+  if (error instanceof HTTPError) {
+    if (error.status === 401 || error.status === 403) return 'Plex отклонил запрос. Проверьте права доступа.'
+    if (error.status === 404) return 'Медиатека недоступна. Откройте её заново.'
+    return 'Plex не принял запрос на сканирование. Попробуйте ещё раз.'
+  }
+  return 'Не удалось подтвердить, что Plex принял запрос. Проверьте соединение с сервером.'
 }
 
 interface PendingPin {
@@ -94,7 +115,7 @@ export class AppModel {
   readonly recommendations = new Recommendations()
   readonly explore = new Explore()
 
-  private state: AppSnapshot = { phase: { kind: 'starting' }, sections: [], refreshKey: 0 }
+  private state: AppSnapshot = { phase: { kind: 'starting' }, sections: [], libraryScans: new Map(), refreshKey: 0 }
   private listeners = new Set<() => void>()
   private userToken: string | undefined = readString(StorageKey.userToken)
   private started = false
@@ -345,6 +366,7 @@ export class AppModel {
 
   async didLogin(token: string) {
     this.codeLoginRun += 1
+    if (this.userToken !== token) this.set({ libraryScans: new Map() })
     this.userToken = token
     writeString(StorageKey.userToken, token)
     await this.loadServers()
@@ -451,7 +473,7 @@ export class AppModel {
     writeJSON(StorageKey.pendingPin, undefined)
     this.userToken = undefined
     this.unconfigure()
-    this.set({ server: undefined, api: undefined, sections: [], phase: { kind: 'login' } })
+    this.set({ server: undefined, api: undefined, sections: [], libraryScans: new Map(), phase: { kind: 'login' } })
   }
 
   private unconfigure() {
@@ -469,6 +491,38 @@ export class AppModel {
 
   refresh() {
     this.set({ refreshKey: this.state.refreshKey + 1 })
+  }
+
+  private setLibraryScan(key: string, scan: LibraryScan) {
+    this.set({ libraryScans: new Map(this.state.libraryScans).set(key, scan) })
+  }
+
+  async scanLibrary(api: PlexServerAPI, sectionKey: string): Promise<void> {
+    const { server, sections, phase } = this.state
+    if (phase.kind !== 'ready' || this.state.api !== api || server?.owned !== true || !sections.some((section) => section.key === sectionKey)) return
+
+    const key = libraryScanKey(server, sectionKey)
+    const previous = this.state.libraryScans.get(key)
+    if (previous?.kind === 'sending' || (previous?.kind === 'accepted' && previous.cooldown)) return
+
+    const sending: LibraryScan = { kind: 'sending' }
+    this.setLibraryScan(key, sending)
+    try {
+      await api.scanLibrary(sectionKey)
+    } catch (error) {
+      if (this.state.libraryScans.get(key) === sending) {
+        this.setLibraryScan(key, { kind: 'failed', message: scanErrorText(error) })
+      }
+      return
+    }
+
+    // A reply from a previous login must not update this account's libraries.
+    if (this.state.libraryScans.get(key) !== sending) return
+    const accepted: LibraryScan = { kind: 'accepted', cooldown: true }
+    this.setLibraryScan(key, accepted)
+    setTimeout(() => {
+      if (this.state.libraryScans.get(key) === accepted) this.setLibraryScan(key, { kind: 'accepted', cooldown: false })
+    }, SCAN_COOLDOWN_MS)
   }
 
   /**

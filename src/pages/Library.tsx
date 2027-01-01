@@ -1,9 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { appModel, libraryScanKey } from '../app/appModel'
 import { useApi, useApp, useLoad, useOpenItem, useWatchlistLoaded } from '../app/hooks'
 import { isWatched, type PlexItem } from '../core/plexModels'
 import { PosterCard } from '../ui/cards'
 import { ErrorView, Spinner } from '../ui/common'
+import { MoreMenu } from '../ui/menu'
 
 type Filter = 'all' | 'unwatched' | 'recent'
 
@@ -19,7 +21,7 @@ export function Library() {
   const api = useApi()
   // The list marks of library titles.
   useWatchlistLoaded()
-  const { sections } = useApp()
+  const { sections, server, libraryScans } = useApp()
   const open = useOpenItem()
   const section = sections.find((s) => s.key === key)
   const [filter, setFilter] = useState<Filter>('all')
@@ -41,29 +43,52 @@ export function Library() {
   }, [data, filter])
 
   if (!section) return <ErrorView message="Такой медиатеки нет." />
-  if (!data && loading) return <Spinner />
-  if (!data) return <ErrorView message={`Не удалось загрузить «${section.title}»: ${error ?? ''}`} onRetry={reload} />
+  const canScan = server?.owned === true
+  const scan = canScan ? libraryScans.get(libraryScanKey(server, section.key)) : undefined
+  const scanDisabled = scan?.kind === 'sending' || (scan?.kind === 'accepted' && scan.cooldown)
+  const scanMessage = scan?.kind === 'sending'
+    ? 'Отправляем запрос…'
+    : scan?.kind === 'accepted'
+      ? 'Plex принял запрос на сканирование.'
+      : scan?.message
 
   return (
     <div className="library page-inset">
       <div className="library-header">
         <h1>
-          {section.title} <span className="muted count">{visible.length}</span>
+          {section.title} {data && <span className="muted count">{visible.length}</span>}
         </h1>
-        <div className="segmented" role="tablist">
-          {filters.map((f) => (
-            <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
-              {f.title}
-            </button>
-          ))}
+        <div className="library-actions">
+          {data && (
+            <div className="segmented" role="tablist">
+              {filters.map((f) => (
+                <button key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
+                  {f.title}
+                </button>
+              ))}
+            </div>
+          )}
+          {canScan && (
+            <MoreMenu actions={[{
+              title: 'Сканировать файлы',
+              disabled: scanDisabled,
+              onSelect: () => void appModel.scanLibrary(api, section.key),
+            }]} />
+          )}
         </div>
       </div>
-      <div className="poster-grid">
-        {visible.map((item) => (
-          <PosterCard key={item.ratingKey} item={item} onOpen={() => open(item)} />
-        ))}
-      </div>
-      {visible.length === 0 && <p className="muted">Здесь пока ничего нет.</p>}
+      {canScan && <p className="library-scan-status muted" role="status">{scanMessage}</p>}
+      {!data && (loading ? <Spinner /> : <ErrorView message={`Не удалось загрузить «${section.title}»: ${error ?? ''}`} onRetry={reload} />)}
+      {data && (
+        <>
+          <div className="poster-grid">
+            {visible.map((item) => (
+              <PosterCard key={item.ratingKey} item={item} onOpen={() => open(item)} />
+            ))}
+          </div>
+          {visible.length === 0 && <p className="muted">Здесь пока ничего нет.</p>}
+        </>
+      )}
     </div>
   )
 }

@@ -81,6 +81,17 @@ export class PlexServerAPI {
     return parseSections(await fetchJSON(this.fetchFn, this.url('/library/sections'), jsonInit))
   }
 
+  /** Starts a scan for changed files in one section. The response acknowledges the request. */
+  async scanLibrary(sectionKey: string): Promise<void> {
+    if (!/^\d+$/.test(sectionKey)) throw new Error('Invalid Plex library section key')
+    await fetchChecked(this.fetchFn, this.url(`/library/sections/${sectionKey}/refresh`), {
+      ...jsonInit,
+      method: 'POST',
+      cache: 'no-store',
+      redirect: 'error',
+    })
+  }
+
   /** All movies or shows of a library section, sorted by title. */
   async items(section: PlexLibrarySection, signal?: AbortSignal): Promise<PlexItem[]> {
     // Guids: TMDB ids for recommendations.

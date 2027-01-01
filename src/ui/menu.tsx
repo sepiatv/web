@@ -5,6 +5,7 @@ import { MoreIcon } from './icons'
 export interface MenuAction {
   title: string
   onSelect: () => void
+  disabled?: boolean
   destructive?: boolean
   icon?: ReactNode
 }
@@ -88,9 +89,12 @@ export function MoreMenu({ actions, disabled }: { actions: MenuAction[]; disable
               <button
                 key={action.title}
                 role="menuitem"
+                aria-disabled={action.disabled || undefined}
                 className={action.destructive ? 'destructive' : undefined}
                 onClick={() => {
+                  if (action.disabled) return
                   setOpen(false)
+                  button.current?.focus()
                   action.onSelect()
                 }}
               >

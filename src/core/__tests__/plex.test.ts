@@ -190,6 +190,28 @@ describe('Plex server API', () => {
     expect(mock.last.url.searchParams.get('identifier')).toBe('com.plexapp.plugins.library')
   })
 
+  it('starts scanning one library with its server token and accepts an empty response', async () => {
+    const mock = new MockFetch()
+    const path = '/library/sections/12/refresh'
+    mock.stub(path, '')
+    const api = new PlexServerAPI('https://movies.example.test', 'server-token', testClient, mock.fetch)
+
+    await expect(api.scanLibrary('12')).resolves.toBeUndefined()
+
+    expect(mock.requests).toHaveLength(1)
+    expect(mock.last.method).toBe('POST')
+    expect(mock.last.url.origin).toBe('https://movies.example.test')
+    expect(mock.last.url.pathname).toBe(path)
+    expect(mock.last.url.searchParams.get('X-Plex-Token')).toBe('server-token')
+    expect(mock.last.url.searchParams.has('force')).toBe(false)
+    expect(mock.last.url.searchParams.has('path')).toBe(false)
+
+    mock.stub(path, '', 403)
+    await expect(api.scanLibrary('12')).rejects.toMatchObject({ status: 403 })
+    await expect(api.scanLibrary('all')).rejects.toThrow('Invalid Plex library section key')
+    expect(mock.requests).toHaveLength(2)
+  })
+
   it('delete: DELETE of the item; a refusal is an HTTPError with the status', async () => {
     const mock = new MockFetch()
     mock.stub('/library/metadata/77', '')
