@@ -5,7 +5,7 @@ import { HTTPError } from '../core/http'
 import { PlexAccountAPI, usableCandidateURLs, type PlexClientInfo, type PlexPin, type PlexServer } from '../core/plexAccount'
 import { PlexDiscoverAPI } from '../core/plexDiscover'
 import { sectionKind, type PlexItem, type PlexLibrarySection } from '../core/plexModels'
-import { PlexServerAPI } from '../core/plexServerAPI'
+import { isLibraryScanSectionKey, PlexServerAPI } from '../core/plexServerAPI'
 import { blockedOnPage, checkAddress, discover, fetchInfo, identityOf, needsConsent, type Discovery, type Verdict } from '../core/sepiaServer'
 import { ShowPreferencesStore, ShowPreferencesSync } from '../core/showPreferences'
 import { TMDBClient } from '../core/tmdbClient'
@@ -510,7 +510,7 @@ export class AppModel {
   async scanLibrary(api: PlexServerAPI, sectionKey: string): Promise<void> {
     const { server, sections, phase, libraryScanServerKey } = this.state
     if (phase.kind !== 'ready' || this.state.api !== api || server?.owned !== true || !libraryScanServerKey) return
-    if (!sections.some((section) => section.key === sectionKey)) return
+    if (!isLibraryScanSectionKey(sectionKey) || !sections.some((section) => section.key === sectionKey)) return
 
     const key = libraryScanKey(libraryScanServerKey, sectionKey)
     if (this.state.blockedLibraryScans.has(key)) return

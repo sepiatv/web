@@ -22,6 +22,7 @@ const second: PlexServer = {
 const sections = [
   { key: '1', title: 'Фильмы', type: 'movie' },
   { key: '2', title: 'Фильмы', type: 'movie' },
+  { key: 'all', title: 'Сериалы', type: 'show' },
 ]
 
 async function connect(app: AppModel, server: PlexServer) {
@@ -146,7 +147,7 @@ describe('Plex library scan state', () => {
     expect(api.token).toBe(available.accessToken)
   })
 
-  it('discards a pending response after logout and rejects guests and unknown libraries', async () => {
+  it('discards replies after logout and rejects guests, unknown libraries and invalid keys', async () => {
     const app = new AppModel()
     const original = await connect(app, first)
     const { pending, accept } = deferredScan()
@@ -160,6 +161,7 @@ describe('Plex library scan state', () => {
     const owner = await connect(app, first)
     const ownerScan = vi.spyOn(owner, 'scanLibrary')
     await app.scanLibrary(owner, '9')
+    await app.scanLibrary(owner, 'all')
     accept()
     await request
 

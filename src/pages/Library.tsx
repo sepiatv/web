@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom'
 import { appModel, libraryScanKey } from '../app/appModel'
 import { useApi, useApp, useLoad, useOpenItem, useWatchlistLoaded } from '../app/hooks'
 import { isWatched, type PlexItem } from '../core/plexModels'
+import { isLibraryScanSectionKey } from '../core/plexServerAPI'
 import { PosterCard } from '../ui/cards'
 import { ErrorView, Spinner } from '../ui/common'
 import { MoreMenu } from '../ui/menu'
@@ -43,7 +44,7 @@ export function Library() {
   }, [data, filter])
 
   if (!section) return <ErrorView message="Такой медиатеки нет." />
-  const canScan = server?.owned === true
+  const canScan = server?.owned === true && isLibraryScanSectionKey(section.key)
   const scanKey = canScan && libraryScanServerKey ? libraryScanKey(libraryScanServerKey, section.key) : undefined
   const scan = scanKey ? libraryScans.get(scanKey) : undefined
   const scanDisabled = scanKey ? blockedLibraryScans.has(scanKey) : false
