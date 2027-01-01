@@ -56,9 +56,9 @@ function scanErrorText(error: unknown): string {
   if (error instanceof HTTPError) {
     if (error.status === 401 || error.status === 403) return 'Plex отклонил запрос. Проверьте права доступа.'
     if (error.status === 404) return 'Медиатека недоступна. Откройте её заново.'
-    return 'Plex не принял запрос на сканирование. Попробуйте ещё раз.'
+    return 'Plex вернул ошибку. Попробуйте ещё раз.'
   }
-  return 'Не удалось подтвердить, что Plex принял запрос. Проверьте соединение с сервером.'
+  return 'Не удалось получить подтверждение от Plex.'
 }
 
 interface PendingPin {

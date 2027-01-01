@@ -120,7 +120,8 @@ describe('Plex library scan state', () => {
     [new HTTPError(401, 'https://first.example.test/?X-Plex-Token=secret'), 'Проверьте права доступа'],
     [new HTTPError(403), 'Проверьте права доступа'],
     [new HTTPError(404), 'Откройте её заново'],
-    [new TypeError('Failed to fetch'), 'Не удалось подтвердить'],
+    [new HTTPError(500), 'Plex вернул ошибку'],
+    [new TypeError('Failed to fetch'), 'Не удалось получить подтверждение от Plex'],
   ])('allows a manual retry after %s', async (error, message) => {
     const app = new AppModel()
     const api = await connect(app, first)
