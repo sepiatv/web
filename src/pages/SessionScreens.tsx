@@ -95,8 +95,12 @@ export function ServerPicker({ servers }: { servers: PlexServer[] }) {
         <h1>Выберите сервер</h1>
         {servers.length === 0 && <p className="muted">В аккаунте нет доступных серверов Plex.</p>}
         <div className="server-list">
-          {servers.map((server) => (
-            <button key={server.clientIdentifier} className="server-row" onClick={() => void appModel.choose(server)}>
+          {servers.map((server, index) => (
+            <button
+              key={server.clientIdentifier.trim() ? `server:${server.clientIdentifier}` : `position:${index}`}
+              className="server-row"
+              onClick={() => void appModel.choose(server)}
+            >
               <span>{server.name}</span>
               {server.owned && <span className="muted">Мой</span>}
             </button>
