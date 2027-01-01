@@ -413,8 +413,8 @@ export class AppModel {
     this.set({ server, api: undefined, phase: { kind: 'connecting', text: `Подключаюсь к «${server.name}»…` } })
     let url = await PlexServerAPI.firstReachable(this.candidates(server), server.accessToken, this.client)
     let current = server
-    if (!url && this.userToken) {
-      // The server list may be stale (new address): refresh it once.
+    if (!url && this.userToken && server.clientIdentifier.trim()) {
+      // Refresh a stale address once when the same Plex server can be identified.
       try {
         const fresh = (await this.account.servers(this.userToken)).find((s) => s.clientIdentifier === server.clientIdentifier)
         if (fresh && JSON.stringify(fresh.connections) !== JSON.stringify(server.connections)) {
@@ -444,7 +444,7 @@ export class AppModel {
       this.watchlist.configure(discover, api, sections)
       this.recommendations.configure(discover, api, current.owned, this.tmdb)
       this.explore.configure(discover)
-      const libraryScanServerKey = current.clientIdentifier
+      const libraryScanServerKey = current.clientIdentifier.trim()
         ? `server:${current.clientIdentifier}`
         : `connection:${++this.anonymousLibraryScanConnection}`
       this.set({ server: current, api, sections, libraryScanServerKey })

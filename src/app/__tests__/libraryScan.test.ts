@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HTTPError } from '../../core/http'
-import type { PlexServer } from '../../core/plexAccount'
+import { PlexAccountAPI, type PlexServer } from '../../core/plexAccount'
 import { PlexServerAPI } from '../../core/plexServerAPI'
 import { AppModel, libraryScanKey } from '../appModel'
 
@@ -122,6 +122,28 @@ describe('Plex library scan state', () => {
     secondScan.accept()
     await secondRequest
     expect(app.getSnapshot().libraryScans.get(secondKey)?.kind).toBe('accepted')
+  })
+
+  it('requires an explicit selection when an unidentified server is unreachable', async () => {
+    const app = new AppModel()
+    const unavailable = { ...first, clientIdentifier: '' }
+    const available = { ...second, clientIdentifier: '' }
+    const servers = vi.spyOn(PlexAccountAPI.prototype, 'servers').mockResolvedValue([available, unavailable])
+    const reachable = vi.mocked(PlexServerAPI.firstReachable).mockImplementation(async (urls) => (
+      urls.find((url) => url === available.connections[0].uri)
+    ))
+    await app.didLogin('test-account-token')
+
+    await app.choose(unavailable)
+    expect(app.getSnapshot().phase.kind).toBe('failed')
+    expect(app.getSnapshot().server).toBe(unavailable)
+    expect(app.getSnapshot().api).toBeUndefined()
+    expect(servers).toHaveBeenCalledTimes(1)
+    expect(reachable).toHaveBeenCalledTimes(1)
+
+    const api = await connect(app, available)
+    expect(api.baseURL).toBe(available.connections[0].uri)
+    expect(api.token).toBe(available.accessToken)
   })
 
   it('discards a pending response after logout and rejects guests and unknown libraries', async () => {
