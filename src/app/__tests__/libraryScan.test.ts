@@ -146,12 +146,41 @@ describe('Plex library scan state', () => {
     expect(app.getSnapshot().libraryScans.size).toBe(0)
   })
 
+  it('keeps the duplicate guard across logins without exposing the previous status', async () => {
+    const app = new AppModel()
+    const original = await connect(app, first)
+    const { pending, accept } = deferredScan()
+    vi.spyOn(original, 'scanLibrary').mockReturnValue(pending)
+    const request = app.scanLibrary(original, '1')
+    app.logout()
+
+    const current = await connect(app, { ...first, accessToken: 'new-token' })
+    const scan = vi.spyOn(current, 'scanLibrary').mockResolvedValue(undefined)
+    const key = currentScanKey(app, '1')
+    expect(app.getSnapshot().blockedLibraryScans.has(key)).toBe(true)
+    expect(app.getSnapshot().libraryScans.has(key)).toBe(false)
+    await app.scanLibrary(current, '1')
+
+    accept()
+    await request
+    await vi.advanceTimersByTimeAsync(9_999)
+    await app.scanLibrary(current, '1')
+    expect(scan).not.toHaveBeenCalled()
+    expect(app.getSnapshot().libraryScans.has(key)).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    await app.scanLibrary(current, '1')
+    expect(scan).toHaveBeenCalledExactlyOnceWith('1')
+  })
+
   it.each([
     [new HTTPError(401, 'https://first.example.test/?X-Plex-Token=secret'), 'Проверьте права доступа'],
     [new HTTPError(403), 'Проверьте права доступа'],
     [new HTTPError(404), 'Откройте её заново'],
     [new HTTPError(408), 'Не удалось получить подтверждение от Plex'],
+    [new HTTPError(410), 'Откройте её заново'],
     [new HTTPError(500), 'Plex вернул ошибку'],
+    [new HTTPError(502), 'Не удалось получить подтверждение от Plex'],
+    [new HTTPError(503), 'Plex вернул ошибку'],
     [new TypeError('Failed to fetch'), 'Не удалось получить подтверждение от Plex'],
   ])('allows a manual retry after %s', async (error, message) => {
     const app = new AppModel()

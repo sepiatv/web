@@ -38,13 +38,14 @@ export interface AppSnapshot {
   sections: PlexLibrarySection[]
   libraryScanServerKey?: string
   libraryScans: ReadonlyMap<string, LibraryScan>
+  blockedLibraryScans: ReadonlySet<string>
   /** Bumped after playback and watch-state changes so screens reload. */
   refreshKey: number
 }
 
 type LibraryScan =
   | { kind: 'sending' }
-  | { kind: 'accepted'; cooldown: boolean }
+  | { kind: 'accepted' }
   | { kind: 'failed'; message: string }
 
 const SCAN_COOLDOWN_MS = 10_000
@@ -54,11 +55,11 @@ export function libraryScanKey(serverKey: string, sectionKey: string): string {
 }
 
 function scanErrorText(error: unknown): string {
-  if (!(error instanceof HTTPError) || error.status === 408 || error.status === 504) {
+  if (!(error instanceof HTTPError) || [408, 502, 504].includes(error.status)) {
     return 'Не удалось получить подтверждение от Plex.'
   }
   if (error.status === 401 || error.status === 403) return 'Plex отклонил запрос. Проверьте права доступа.'
-  if (error.status === 404) return 'Медиатека недоступна. Откройте её заново.'
+  if (error.status === 404 || error.status === 410) return 'Медиатека недоступна. Откройте её заново.'
   return 'Plex вернул ошибку. Попробуйте ещё раз.'
 }
 
@@ -116,7 +117,9 @@ export class AppModel {
   readonly recommendations = new Recommendations()
   readonly explore = new Explore()
 
-  private state: AppSnapshot = { phase: { kind: 'starting' }, sections: [], libraryScans: new Map(), refreshKey: 0 }
+  private state: AppSnapshot = {
+    phase: { kind: 'starting' }, sections: [], libraryScans: new Map(), blockedLibraryScans: new Set(), refreshKey: 0,
+  }
   private listeners = new Set<() => void>()
   private userToken: string | undefined = readString(StorageKey.userToken)
   private started = false
@@ -498,8 +501,10 @@ export class AppModel {
     this.set({ refreshKey: this.state.refreshKey + 1 })
   }
 
-  private setLibraryScan(key: string, scan: LibraryScan) {
-    this.set({ libraryScans: new Map(this.state.libraryScans).set(key, scan) })
+  private unblockLibraryScan(key: string) {
+    const blockedLibraryScans = new Set(this.state.blockedLibraryScans)
+    blockedLibraryScans.delete(key)
+    this.set({ blockedLibraryScans })
   }
 
   async scanLibrary(api: PlexServerAPI, sectionKey: string): Promise<void> {
@@ -508,27 +513,29 @@ export class AppModel {
     if (!sections.some((section) => section.key === sectionKey)) return
 
     const key = libraryScanKey(libraryScanServerKey, sectionKey)
-    const previous = this.state.libraryScans.get(key)
-    if (previous?.kind === 'sending' || (previous?.kind === 'accepted' && previous.cooldown)) return
+    if (this.state.blockedLibraryScans.has(key)) return
 
     const sending: LibraryScan = { kind: 'sending' }
-    this.setLibraryScan(key, sending)
+    this.set({
+      libraryScans: new Map(this.state.libraryScans).set(key, sending),
+      blockedLibraryScans: new Set(this.state.blockedLibraryScans).add(key),
+    })
     try {
       await api.scanLibrary(sectionKey)
     } catch (error) {
       if (this.state.libraryScans.get(key) === sending) {
-        this.setLibraryScan(key, { kind: 'failed', message: scanErrorText(error) })
+        this.set({ libraryScans: new Map(this.state.libraryScans).set(key, { kind: 'failed', message: scanErrorText(error) }) })
       }
+      this.unblockLibraryScan(key)
       return
     }
 
     // A reply from a previous login must not update this account's libraries.
-    if (this.state.libraryScans.get(key) !== sending) return
-    const accepted: LibraryScan = { kind: 'accepted', cooldown: true }
-    this.setLibraryScan(key, accepted)
-    setTimeout(() => {
-      if (this.state.libraryScans.get(key) === accepted) this.setLibraryScan(key, { kind: 'accepted', cooldown: false })
-    }, SCAN_COOLDOWN_MS)
+    if (this.state.libraryScans.get(key) === sending) {
+      this.set({ libraryScans: new Map(this.state.libraryScans).set(key, { kind: 'accepted' }) })
+    }
+    // Keep the duplicate guard when the same library is opened under a new login.
+    setTimeout(() => this.unblockLibraryScan(key), SCAN_COOLDOWN_MS)
   }
 
   /**
