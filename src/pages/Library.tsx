@@ -21,7 +21,7 @@ export function Library() {
   const api = useApi()
   // The list marks of library titles.
   useWatchlistLoaded()
-  const { sections, server, libraryScans } = useApp()
+  const { sections, server, libraryScanServerKey, libraryScans } = useApp()
   const open = useOpenItem()
   const section = sections.find((s) => s.key === key)
   const [filter, setFilter] = useState<Filter>('all')
@@ -44,7 +44,7 @@ export function Library() {
 
   if (!section) return <ErrorView message="Такой медиатеки нет." />
   const canScan = server?.owned === true
-  const scan = canScan ? libraryScans.get(libraryScanKey(server, section.key)) : undefined
+  const scan = canScan && libraryScanServerKey ? libraryScans.get(libraryScanKey(libraryScanServerKey, section.key)) : undefined
   const scanDisabled = scan?.kind === 'sending' || (scan?.kind === 'accepted' && scan.cooldown)
   const scanMessage = scan?.kind === 'sending'
     ? 'Отправляем запрос…'

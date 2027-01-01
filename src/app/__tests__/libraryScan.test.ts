@@ -30,6 +30,10 @@ async function connect(app: AppModel, server: PlexServer) {
   return app.getSnapshot().api!
 }
 
+function currentScanKey(app: AppModel, sectionKey: string) {
+  return libraryScanKey(app.getSnapshot().libraryScanServerKey!, sectionKey)
+}
+
 function deferredScan() {
   let accept!: () => void
   const pending = new Promise<void>((resolve) => { accept = resolve })
@@ -57,7 +61,7 @@ describe('Plex library scan state', () => {
     const api = await connect(app, first)
     const { pending, accept } = deferredScan()
     const scan = vi.spyOn(api, 'scanLibrary').mockResolvedValue(undefined).mockReturnValueOnce(pending)
-    const key = libraryScanKey(first, '1')
+    const key = currentScanKey(app, '1')
 
     const request = app.scanLibrary(api, '1')
     await app.scanLibrary(api, '1')
@@ -88,10 +92,36 @@ describe('Plex library scan state', () => {
     accept()
     await request
     expect(originalScan).toHaveBeenCalledTimes(1)
-    expect(app.getSnapshot().libraryScans.get(libraryScanKey(second, '1'))).toBeUndefined()
+    expect(app.getSnapshot().libraryScans.get(currentScanKey(app, '1'))).toBeUndefined()
 
     await app.scanLibrary(current, '1')
     expect(currentScan).toHaveBeenCalledExactlyOnceWith('1')
+  })
+
+  it('isolates overlapping scans on servers without a client identifier', async () => {
+    const app = new AppModel()
+    const original = await connect(app, { ...first, clientIdentifier: '' })
+    const firstKey = currentScanKey(app, '1')
+    const firstScan = deferredScan()
+    vi.spyOn(original, 'scanLibrary').mockReturnValue(firstScan.pending)
+    const firstRequest = app.scanLibrary(original, '1')
+
+    const current = await connect(app, { ...second, clientIdentifier: '' })
+    const secondKey = currentScanKey(app, '1')
+    const secondScan = deferredScan()
+    vi.spyOn(current, 'scanLibrary').mockReturnValue(secondScan.pending)
+    expect(secondKey).not.toBe(firstKey)
+    expect(app.getSnapshot().libraryScans.has(secondKey)).toBe(false)
+    const secondRequest = app.scanLibrary(current, '1')
+    expect(current.scanLibrary).toHaveBeenCalledExactlyOnceWith('1')
+
+    firstScan.accept()
+    await firstRequest
+    expect(app.getSnapshot().libraryScans.get(firstKey)?.kind).toBe('accepted')
+    expect(app.getSnapshot().libraryScans.get(secondKey)?.kind).toBe('sending')
+    secondScan.accept()
+    await secondRequest
+    expect(app.getSnapshot().libraryScans.get(secondKey)?.kind).toBe('accepted')
   })
 
   it('discards a pending response after logout and rejects guests and unknown libraries', async () => {
@@ -120,6 +150,7 @@ describe('Plex library scan state', () => {
     [new HTTPError(401, 'https://first.example.test/?X-Plex-Token=secret'), 'Проверьте права доступа'],
     [new HTTPError(403), 'Проверьте права доступа'],
     [new HTTPError(404), 'Откройте её заново'],
+    [new HTTPError(408), 'Не удалось получить подтверждение от Plex'],
     [new HTTPError(500), 'Plex вернул ошибку'],
     [new TypeError('Failed to fetch'), 'Не удалось получить подтверждение от Plex'],
   ])('allows a manual retry after %s', async (error, message) => {
@@ -130,11 +161,30 @@ describe('Plex library scan state', () => {
     await app.scanLibrary(api, '1')
 
     expect(scan).toHaveBeenCalledTimes(1)
-    const state = app.getSnapshot().libraryScans.get(libraryScanKey(first, '1'))
+    const state = app.getSnapshot().libraryScans.get(currentScanKey(app, '1'))
     expect(state).toMatchObject({ kind: 'failed', message: expect.stringContaining(message) })
     expect(JSON.stringify(state)).not.toContain('example.test')
 
     await app.scanLibrary(api, '1')
     expect(scan).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not repeat the POST after the Plex gateway returns 504', async () => {
+    const app = new AppModel()
+    const api = await connect(app, first)
+    const fetch = vi.mocked(globalThis.fetch)
+    fetch.mockResolvedValueOnce(new Response(null, { status: 504 }))
+
+    await app.scanLibrary(api, '1')
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    const [url, options] = fetch.mock.calls[0]
+    expect(new URL(String(url)).pathname).toBe('/library/sections/1/refresh')
+    expect(options?.method).toBe('POST')
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(app.getSnapshot().libraryScans.get(currentScanKey(app, '1'))).toEqual({
+      kind: 'failed',
+      message: 'Не удалось получить подтверждение от Plex.',
+    })
   })
 })

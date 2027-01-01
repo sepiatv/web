@@ -36,6 +36,7 @@ export interface AppSnapshot {
   server?: PlexServer
   api?: PlexServerAPI
   sections: PlexLibrarySection[]
+  libraryScanServerKey?: string
   libraryScans: ReadonlyMap<string, LibraryScan>
   /** Bumped after playback and watch-state changes so screens reload. */
   refreshKey: number
@@ -48,17 +49,17 @@ type LibraryScan =
 
 const SCAN_COOLDOWN_MS = 10_000
 
-export function libraryScanKey(server: PlexServer, sectionKey: string): string {
-  return JSON.stringify([server.clientIdentifier, sectionKey])
+export function libraryScanKey(serverKey: string, sectionKey: string): string {
+  return JSON.stringify([serverKey, sectionKey])
 }
 
 function scanErrorText(error: unknown): string {
-  if (error instanceof HTTPError) {
-    if (error.status === 401 || error.status === 403) return 'Plex отклонил запрос. Проверьте права доступа.'
-    if (error.status === 404) return 'Медиатека недоступна. Откройте её заново.'
-    return 'Plex вернул ошибку. Попробуйте ещё раз.'
+  if (!(error instanceof HTTPError) || error.status === 408 || error.status === 504) {
+    return 'Не удалось получить подтверждение от Plex.'
   }
-  return 'Не удалось получить подтверждение от Plex.'
+  if (error.status === 401 || error.status === 403) return 'Plex отклонил запрос. Проверьте права доступа.'
+  if (error.status === 404) return 'Медиатека недоступна. Откройте её заново.'
+  return 'Plex вернул ошибку. Попробуйте ещё раз.'
 }
 
 interface PendingPin {
@@ -119,6 +120,7 @@ export class AppModel {
   private listeners = new Set<() => void>()
   private userToken: string | undefined = readString(StorageKey.userToken)
   private started = false
+  private anonymousLibraryScanConnection = 0
   /** Bumped to stop the code sign-in's polling (another way chosen, signed in, signed out). */
   private codeLoginRun = 0
 
@@ -439,7 +441,10 @@ export class AppModel {
       this.watchlist.configure(discover, api, sections)
       this.recommendations.configure(discover, api, current.owned, this.tmdb)
       this.explore.configure(discover)
-      this.set({ server: current, api, sections })
+      const libraryScanServerKey = current.clientIdentifier
+        ? `server:${current.clientIdentifier}`
+        : `connection:${++this.anonymousLibraryScanConnection}`
+      this.set({ server: current, api, sections, libraryScanServerKey })
       this.set({ phase: this.sepiaServerOnConnect(current) })
       // Changes made while Sepia Server was unreachable.
       this.preferencesSync.schedulePush(0)
@@ -498,10 +503,11 @@ export class AppModel {
   }
 
   async scanLibrary(api: PlexServerAPI, sectionKey: string): Promise<void> {
-    const { server, sections, phase } = this.state
-    if (phase.kind !== 'ready' || this.state.api !== api || server?.owned !== true || !sections.some((section) => section.key === sectionKey)) return
+    const { server, sections, phase, libraryScanServerKey } = this.state
+    if (phase.kind !== 'ready' || this.state.api !== api || server?.owned !== true || !libraryScanServerKey) return
+    if (!sections.some((section) => section.key === sectionKey)) return
 
-    const key = libraryScanKey(server, sectionKey)
+    const key = libraryScanKey(libraryScanServerKey, sectionKey)
     const previous = this.state.libraryScans.get(key)
     if (previous?.kind === 'sending' || (previous?.kind === 'accepted' && previous.cooldown)) return
 
