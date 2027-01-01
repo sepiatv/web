@@ -99,15 +99,15 @@ describe('Plex library scan state', () => {
     expect(currentScan).toHaveBeenCalledExactlyOnceWith('1')
   })
 
-  it('isolates overlapping scans on servers without a client identifier', async () => {
+  it.each(['', '  '])('isolates overlapping scans on servers without a client identifier (%j)', async (clientIdentifier) => {
     const app = new AppModel()
-    const original = await connect(app, { ...first, clientIdentifier: '' })
+    const original = await connect(app, { ...first, clientIdentifier })
     const firstKey = currentScanKey(app, '1')
     const firstScan = deferredScan()
     vi.spyOn(original, 'scanLibrary').mockReturnValue(firstScan.pending)
     const firstRequest = app.scanLibrary(original, '1')
 
-    const current = await connect(app, { ...second, clientIdentifier: '' })
+    const current = await connect(app, { ...second, clientIdentifier })
     const secondKey = currentScanKey(app, '1')
     const secondScan = deferredScan()
     vi.spyOn(current, 'scanLibrary').mockReturnValue(secondScan.pending)
@@ -125,10 +125,10 @@ describe('Plex library scan state', () => {
     expect(app.getSnapshot().libraryScans.get(secondKey)?.kind).toBe('accepted')
   })
 
-  it('requires an explicit selection when an unidentified server is unreachable', async () => {
+  it.each(['', '  '])('requires explicit selection when an unidentified server is unreachable (%j)', async (clientIdentifier) => {
     const app = new AppModel()
-    const unavailable = { ...first, clientIdentifier: '' }
-    const available = { ...second, clientIdentifier: '' }
+    const unavailable = { ...first, clientIdentifier }
+    const available = { ...second, clientIdentifier }
     const servers = vi.spyOn(PlexAccountAPI.prototype, 'servers').mockResolvedValue([available, unavailable])
     const reachable = vi.mocked(PlexServerAPI.firstReachable).mockImplementation(async (urls) => (
       urls.find((url) => url === available.connections[0].uri)
