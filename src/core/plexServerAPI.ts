@@ -4,6 +4,10 @@ import { parseMetadata, parseSections, sectionKind, type PlexItem, type PlexLibr
 import type { PlaybackState } from './progressTracker'
 import { parseHistory, type PlexHistoryEntry } from './recommendations'
 
+export function isLibraryScanSectionKey(key: string): boolean {
+  return /^\d+$/.test(key)
+}
+
 /**
  * Plex's answer to a transcode decision. `code` (generalDecisionCode) 1000/1001: direct play or
  * conversion is possible; 2000 and up: refused (2013: outside home without Plex Pass).
@@ -79,6 +83,17 @@ export class PlexServerAPI {
 
   async sections(): Promise<PlexLibrarySection[]> {
     return parseSections(await fetchJSON(this.fetchFn, this.url('/library/sections'), jsonInit))
+  }
+
+  /** Starts a scan for changed files in one section. The response acknowledges the request. */
+  async scanLibrary(sectionKey: string): Promise<void> {
+    if (!isLibraryScanSectionKey(sectionKey)) throw new Error('Invalid Plex library section key')
+    await fetchChecked(this.fetchFn, this.url(`/library/sections/${sectionKey}/refresh`), {
+      ...jsonInit,
+      method: 'POST',
+      cache: 'no-store',
+      redirect: 'error',
+    })
   }
 
   /** All movies or shows of a library section, sorted by title. */

@@ -840,6 +840,17 @@ p {
   font-size: clamp(26px, 4vw, 36px);
 }
 
+.library-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.library-scan-status:not(:empty) {
+  margin-bottom: 16px;
+}
+
 .count {
   font-size: 0.6em;
   font-weight: 600;
@@ -1638,6 +1649,11 @@ a.settings-row:hover {
 
 .menu [role='menuitem'].destructive {
   color: var(--danger);
+}
+
+.menu [aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .menu [role='menuitem'] svg {
